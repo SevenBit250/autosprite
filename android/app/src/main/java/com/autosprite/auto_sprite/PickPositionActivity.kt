@@ -19,6 +19,7 @@ class PickPositionActivity : AppCompatActivity() {
     private var currentY = 0f
     private var hasPosition = false
     private var editIndex = -1
+    private var standalone = false
     private val existingPoints = mutableListOf<ClickPoint>()
 
     private lateinit var marker: View
@@ -29,6 +30,7 @@ class PickPositionActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         editIndex = intent.getIntExtra("edit_index", -1)
+        standalone = intent.getBooleanExtra("standalone", false)
 
         val json = intent.getStringExtra("points_json") ?: "[]"
         try { existingPoints.addAll(Gson().fromJson(json, object : TypeToken<List<ClickPoint>>() {}.type)) } catch (_: Exception) {}
@@ -101,7 +103,12 @@ class PickPositionActivity : AppCompatActivity() {
         })
         topBar.addView(android.widget.Button(this).apply {
             text = "取消"; setTextColor(0xFFAAAAAA.toInt()); setBackgroundColor(0x00000000)
-            setOnClickListener { setResult(RESULT_CANCELED); finish() }
+            setOnClickListener {
+                if (standalone) {
+                    startService(Intent(this@PickPositionActivity, FloatingWindowService::class.java).apply { action = "SHOW" })
+                }
+                setResult(RESULT_CANCELED); finish()
+            }
         })
         topBar.addView(android.widget.Button(this).apply {
             text = "确认"; setTextColor(0xFF4CAF50.toInt()); setBackgroundColor(0x00000000)
@@ -161,12 +168,34 @@ class PickPositionActivity : AppCompatActivity() {
 
     private fun confirmPosition() {
         if (!hasPosition) return
-        val intent = Intent().apply {
-            putExtra("x", currentX); putExtra("y", currentY); putExtra("edit_index", editIndex)
+        if (standalone) {
+            // Direct save to SharedPreferences + sync to FloatingWindowService
+            val points = ClickPointStorage.load(this).toMutableList()
+            if (editIndex >= 0 && editIndex < points.size) {
+                points[editIndex] = points[editIndex].copy(x = currentX, y = currentY)
+            } else {
+                points.add(ClickPoint(x = currentX, y = currentY, label = "点位 " + (points.size + 1)))
+            }
+            ClickPointStorage.save(this, points)
+            val json = ClickPointStorage.toJson(points)
+            AutoClickAccessibilityService.instance?.updateClickPoints(json)
+            startService(Intent(this, FloatingWindowService::class.java).apply {
+                action = "UPDATE_POINTS"; putExtra("points", json)
+            })
+            finish()
+        } else {
+            val intent = Intent().apply {
+                putExtra("x", currentX); putExtra("y", currentY); putExtra("edit_index", editIndex)
+            }
+            setResult(RESULT_OK, intent); finish()
         }
-        setResult(RESULT_OK, intent); finish()
     }
 
     @Suppress("DEPRECATION")
-    override fun onBackPressed() { setResult(RESULT_CANCELED); finish() }
+    override fun onBackPressed() {
+        if (standalone) {
+            startService(Intent(this, FloatingWindowService::class.java).apply { action = "SHOW" })
+        }
+        setResult(RESULT_CANCELED); finish()
+    }
 }

@@ -10,6 +10,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 
@@ -35,10 +36,10 @@ class PickPositionActivity : AppCompatActivity() {
         val json = intent.getStringExtra("points_json") ?: "[]"
         try { existingPoints.addAll(Gson().fromJson(json, object : TypeToken<List<ClickPoint>>() {}.type)) } catch (_: Exception) {}
 
-        @Suppress("DEPRECATION")
-        window.setStatusBarColor(0x88000000.toInt())
-        @Suppress("DEPRECATION")
-        window.setNavigationBarColor(0x88000000.toInt())
+        // Draw behind system bars so touch coordinates are absolute screen coords
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = 0x88000000.toInt()
+        window.navigationBarColor = 0x88000000.toInt()
 
         val root = FrameLayout(this).apply { setBackgroundColor(0xCC000000.toInt()) }
 

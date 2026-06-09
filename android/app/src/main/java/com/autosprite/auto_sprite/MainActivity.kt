@@ -137,6 +137,8 @@ class MainActivity : AppCompatActivity() {
                     .setPositiveButton("\u597d", null).show()
                 return
             }
+            // Reload points for current screen orientation
+            points.clear(); points.addAll(ClickPointStorage.load(this))
             val json = ClickPointStorage.toJson(points)
             AutoClickAccessibilityService.instance?.updateClickPoints(json)
             startService(Intent(this, FloatingWindowService::class.java).apply { action = "SHOW" })
@@ -164,6 +166,7 @@ class MainActivity : AppCompatActivity() {
             val label: TextView = view.findViewById(R.id.tv_label)
             val coord: TextView = view.findViewById(R.id.tv_coord)
             val interval: EditText = view.findViewById(R.id.et_interval)
+            val pressDuration: EditText = view.findViewById(R.id.et_press_duration)
             val toggle: Switch = view.findViewById(R.id.switch_enabled)
             val btnEdit: ImageButton = view.findViewById(R.id.btn_edit)
             val btnDelete: ImageButton = view.findViewById(R.id.btn_delete)
@@ -178,6 +181,7 @@ class MainActivity : AppCompatActivity() {
             holder.label.text = point.label.ifEmpty { "\u70b9\u4f4d " + (position + 1) }
             holder.coord.text = "(" + point.x.toInt() + ", " + point.y.toInt() + ")"
             holder.interval.setText(point.intervalMs.toString())
+            holder.pressDuration.setText(point.pressDurationMs.toString())
             holder.toggle.setOnCheckedChangeListener(null)
             holder.toggle.isChecked = point.enabled
             holder.itemView.background.setTint(
@@ -198,6 +202,14 @@ class MainActivity : AppCompatActivity() {
                 if (actionId == EditorInfo.IME_ACTION_DONE) {
                     val ms = holder.interval.text.toString().toLongOrNull()?.coerceIn(50, 60000) ?: 500
                     points[position] = point.copy(intervalMs = ms)
+                    saveAndSync(); true
+                } else false
+            }
+
+            holder.pressDuration.setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_DONE) {
+                    val ms = holder.pressDuration.text.toString().toLongOrNull()?.coerceIn(10, 5000) ?: 100
+                    points[position] = point.copy(pressDurationMs = ms)
                     saveAndSync(); true
                 } else false
             }

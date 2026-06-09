@@ -2,10 +2,15 @@
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.graphics.Outline
 import android.graphics.Path
+import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.ViewOutlineProvider
 import android.view.accessibility.AccessibilityEvent
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -65,7 +70,7 @@ class AutoClickAccessibilityService : AccessibilityService() {
                 val runnable = object : Runnable {
                     override fun run() {
                         if (!isClicking || !point.enabled) return
-                        performClick(point.x, point.y)
+                        performClick(point)
                         handler.postDelayed(this, point.intervalMs)
                     }
                 }
@@ -86,7 +91,7 @@ class AutoClickAccessibilityService : AccessibilityService() {
                     val runnable = object : Runnable {
                         override fun run() {
                             if (!isClicking || !point.enabled) return
-                            performClick(point.x, point.y)
+                            performClick(point)
                             handler.postDelayed(this, point.intervalMs)
                         }
                     }
@@ -97,12 +102,54 @@ class AutoClickAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun performClick(x: Float, y: Float) {
+    private fun performClick(point: ClickPoint) {
+        val duration = point.pressDurationMs.coerceIn(10, 5000)
+        showClickFeedback(point.x, point.y, duration)
         val path = Path()
-        path.moveTo(x, y)
+        path.moveTo(point.x, point.y)
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, duration))
             .build()
         dispatchGesture(gesture, null, null)
+    }
+
+    /** Show a brief visual indicator at the click position. */
+    private fun showClickFeedback(x: Float, y: Float, durationMs: Long) {
+        val wm = getSystemService(WINDOW_SERVICE) as android.view.WindowManager
+        val density = resources.displayMetrics.density
+        val dotSize = (16 * density).toInt()
+
+        val dot = View(this).apply {
+            setBackgroundColor(0x664CAF50.toInt())
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) {
+                    outline.setOval(0, 0, view.width, view.height)
+                }
+            }
+            clipToOutline = true
+            // Start small, animate in
+            scaleX = 0.5f; scaleY = 0.5f; alpha = 0.8f
+            animate().scaleX(2.0f).scaleY(2.0f).alpha(0.0f)
+                .setDuration(durationMs.coerceIn(100, 2000))
+                .withEndAction {
+                    try { wm.removeView(this) } catch (_: Exception) {}
+                }
+                .start()
+        }
+
+        val params = android.view.WindowManager.LayoutParams(
+            dotSize, dotSize,
+            android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            this.x = (x - dotSize / 2).toInt()
+            this.y = (y - dotSize / 2).toInt()
+        }
+
+        try { wm.addView(dot, params) } catch (_: Exception) {}
     }
 }

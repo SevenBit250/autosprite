@@ -5,10 +5,12 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.graphics.Outline
 import android.graphics.PixelFormat
 import android.os.IBinder
+import android.view.inputmethod.InputMethodManager
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -171,6 +173,10 @@ class FloatingWindowService : Service() {
             setOnClickListener {
                 isClicking = !isClicking
                 if (isClicking) {
+                    // Reload points for current screen orientation before starting
+                    val pts = ClickPointStorage.load(this@FloatingWindowService)
+                    val json = ClickPointStorage.toJson(pts)
+                    AutoClickAccessibilityService.instance?.updateClickPoints(json)
                     setImageResource(android.R.drawable.ic_media_pause)
                     imageTintList = android.content.res.ColorStateList.valueOf(0xFFF44336.toInt())
                     AutoClickAccessibilityService.instance?.startClicking()
@@ -444,7 +450,8 @@ class FloatingWindowService : Service() {
             android.view.WindowManager.LayoutParams.WRAP_CONTENT,
             android.view.WindowManager.LayoutParams.WRAP_CONTENT,
             android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.END
@@ -510,7 +517,8 @@ class FloatingWindowService : Service() {
         val markerParams = android.view.WindowManager.LayoutParams(
             markerSize, markerSize,
             android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -576,7 +584,8 @@ class FloatingWindowService : Service() {
             android.view.WindowManager.LayoutParams.WRAP_CONTENT,
             android.view.WindowManager.LayoutParams.WRAP_CONTENT,
             android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.END
@@ -626,6 +635,26 @@ class FloatingWindowService : Service() {
         })
         container.addView(intervalRow)
 
+        // Press duration
+        val pressRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, (4 * density).toInt(), 0, 0)
+        }
+        val pressEdit = android.widget.EditText(this).apply {
+            setText(point.pressDurationMs.toString())
+            setTextColor(0xFFFFFFFF.toInt())
+            setSingleLine()
+            textSize = 12f
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        pressRow.addView(pressEdit)
+        pressRow.addView(android.widget.TextView(this).apply {
+            text = "ms 按压"; setTextColor(0xFFAAAAAA.toInt()); textSize = 11f
+            setPadding((4 * density).toInt(), 0, 0, 0)
+        })
+        container.addView(pressRow)
+
         // Buttons row
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -649,6 +678,7 @@ class FloatingWindowService : Service() {
             setOnClickListener {
                 point.label = labelEdit.text.toString()
                 point.intervalMs = intervalEdit.text.toString().toLongOrNull()?.coerceIn(50, 60000) ?: 500
+                point.pressDurationMs = pressEdit.text.toString().toLongOrNull()?.coerceIn(10, 5000) ?: 100
                 ClickPointStorage.save(this@FloatingWindowService, editingPoints)
                 val json = ClickPointStorage.toJson(editingPoints)
                 AutoClickAccessibilityService.instance?.updateClickPoints(json)
@@ -661,22 +691,38 @@ class FloatingWindowService : Service() {
         editSettingsPopup = container
 
         val anchorParams = anchorMarker.layoutParams as android.view.WindowManager.LayoutParams
+        // Use FLAG_NOT_TOUCH_MODAL so EditText can gain focus for keyboard input,
+        // but touches outside the popup still pass through to underlying windows.
         val popupParams = android.view.WindowManager.LayoutParams(
             android.view.WindowManager.LayoutParams.WRAP_CONTENT,
             android.view.WindowManager.LayoutParams.WRAP_CONTENT,
             android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                    android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = anchorParams.x
             y = anchorParams.y + (30 * density).toInt()
+            softInputMode = android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
         }
         windowManager?.addView(container, popupParams)
+
+        // Auto-show keyboard for the first EditText
+        container.post {
+            labelEdit.requestFocus()
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+            imm.showSoftInput(labelEdit, InputMethodManager.SHOW_IMPLICIT)
+        }
     }
 
     private fun dismissEditSettingsPopup() {
         editSettingsPopup?.let {
+            // Hide keyboard first
+            try {
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+                imm.hideSoftInputFromWindow(it.windowToken, 0)
+            } catch (_: Exception) {}
             try { windowManager?.removeView(it) } catch (_: Exception) {}
         }
         editSettingsPopup = null

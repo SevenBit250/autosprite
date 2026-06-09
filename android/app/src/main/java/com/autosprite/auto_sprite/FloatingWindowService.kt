@@ -370,7 +370,7 @@ class FloatingWindowService : Service() {
         pickCoordText?.text = "(" + x.toInt() + ", " + y.toInt() + ")"
         pickCrosshair?.let { marker ->
             marker.x = x - marker.width / 2f
-            marker.y = y - marker.height
+            marker.y = y - marker.height / 2f
         }
     }
 
